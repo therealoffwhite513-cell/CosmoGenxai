@@ -1,0 +1,42 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user-specific settings and metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique ID of the user." },
+        "displayName": { "type": "string", "description": "The user's display name." },
+        "email": { "type": "string", "description": "The user's email address." },
+        "photoURL": { "type": "string", "description": "The user's profile photo URL." },
+        "cpuTier": { "type": "string", "enum": ["minimum", "recommended", "maximum"], "description": "The selected CPU tier." },
+        "role": { "type": "string", "enum": ["admin", "operator"], "description": "The user's role for RBAC." },
+        "sovereign": { "type": "object", "description": "Sovereign Mode configuration." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the profile was created." }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "A single message in a neural conversation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The ID of the user who sent the message." },
+        "role": { "type": "string", "enum": ["user", "model"], "description": "The role of the message sender." },
+        "text": { "type": "string", "description": "The content of the message." },
+        "timestamp": { "type": "string", "format": "date-time", "description": "When the message was sent." }
+      },
+      "required": ["uid", "role", "text", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile documents."
+    },
+    "/users/{userId}/chats": {
+      "schema": "ChatMessage",
+      "description": "User chat history."
+    }
+  }
+}

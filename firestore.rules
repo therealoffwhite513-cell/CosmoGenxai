@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Hardened Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Document ID: userId (UID)
+    // Fields:
+    //   - uid: string (required, immutable) - The unique ID of the user.
+    //   - displayName: string (optional, max 100 chars) - The user's display name.
+    //   - email: string (required, immutable) - The user's email address.
+    //   - photoURL: string (optional, URL format) - The user's profile photo URL.
+    //   - cpuTier: string (optional, enum: ["minimum", "recommended", "maximum"]) - The selected CPU tier.
+    //   - role: string (required, enum: ["admin", "operator"]) - The user's role.
+    //   - sovereign: map (optional) - Sovereign Mode configuration.
+    //   - createdAt: timestamp (required, immutable) - When the profile was created.
+    //
+    // Collection: /users/{userId}/chats/{chatId}
+    // Document ID: chatId (auto-generated)
+    // Fields:
+    //   - uid: string (required, immutable) - The ID of the user who sent the message.
+    //   - role: string (required, enum: ["user", "model"]) - The role of the message sender.
+    //   - text: string (required, max 10000 chars) - The content of the message.
+    //   - timestamp: timestamp (required, immutable) - When the message was sent.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "therealoffwhite513@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function isRecent(time) {
+      return time is timestamp && 
+             time > request.time - duration.value(5, 'm') && 
+             time < request.time + duration.value(5, 'm');
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'displayName', 'email', 'photoURL', 'cpuTier', 'createdAt', 'sovereign', 'role']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             data.email is string && isValidEmail(data.email) &&
+             data.role in ['admin', 'operator'] &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && isValidUrl(data.photoURL))) &&
+             (!('cpuTier' in data) || (data.cpuTier in ['minimum', 'recommended', 'maximum'])) &&
+             (!('sovereign' in data) || data.sovereign is map) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return hasOnlyAllowedFields(['uid', 'role', 'text', 'timestamp']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             data.role in ['user', 'model'] &&
+             data.text is string && data.text.size() <= 10000 &&
+             data.timestamp is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      
+      allow create: if isOwner(userId) && 
+                      isValidUser(request.resource.data) && 
+                      hasRequiredFields(['uid', 'email', 'role', 'createdAt']) &&
+                      isRecent(request.resource.data.createdAt) &&
+                      (request.resource.data.role == 'operator' || isAdmin()); // Only admins can create admins
+      
+      allow update: if (isOwner(userId) || isAdmin()) && 
+                      isValidUser(request.resource.data) &&
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.email == resource.data.email &&
+                      request.resource.data.createdAt == resource.data.createdAt &&
+                      (request.resource.data.role == resource.data.role || isAdmin()); // Role immutable for non-admins
+      
+      match /chats/{chatId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && 
+                        isValidChatMessage(request.resource.data) &&
+                        isRecent(request.resource.data.timestamp);
+        allow update: if false; // Chat messages are immutable
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

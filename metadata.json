@@ -1,0 +1,7 @@
+{
+  "name": "Remix: Nexus Web Front Seat",
+  "description": "A high-performance web-based game monitoring and automation dashboard. Capture windows, record gameplay, and run real-time scripts on your video feed.",
+  "requestFramePermissions": [
+    "display-capture"
+  ]
+}
